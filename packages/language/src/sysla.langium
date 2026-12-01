@@ -19,20 +19,28 @@ PartPort:
     (
         (output?='Output' | input?='Input' | bidirectional?='Bidirectional') 
         signal=[Signal:Name]
-    )?;
+    )? (shared?='shared')?;
 
 Port:
-    'Port' name=Name
+    'Port' name=Name multiplicity=Multiplicity?
     ('[' subports+=Port ']')*;
 
 Instance:
-    'as' name=Name;
+    'as' name=Name multiplicity=Multiplicity?;
+
+Multiplicity:
+    '[' lower=INT ('..' (upper=INT | unbounded?='*'))? ']';
+
+MemberIndex:
+    '[' value=INT ']';
 
 Connection:
-    'Connection' components1=[Instance:Name] ':' port1=[Port:Name] '-' components2=[Instance:Name] ':' port2=[Port:Name];
+    'Connection' components1=[Instance:Name] components1Index=MemberIndex? ':' port1=[Port:Name] port1Index=MemberIndex?
+    '-' components2=[Instance:Name] components2Index=MemberIndex? ':' port2=[Port:Name] port2Index=MemberIndex?;
 
 Delegation:
-    'Delegation' port1=[Port:Name] '-' components2=[Instance:Name] ':' port2=[Port:Name];
+    'Delegation' port1=[Port:Name] port1Index=MemberIndex?
+    '-' components2=[Instance:Name] components2Index=MemberIndex? ':' port2=[Port:Name] port2Index=MemberIndex?;
 
 type Trigger = EventDeclaration | Signal;
 EventDeclaration: 'Event' name=Name ('from' part=[Instance:Name] '.' source=[EventDeclaration:Name])?;
@@ -83,7 +91,7 @@ Interaction: neighbor=[Instance:Name] direction=('<->' | '->' | '<-') operation=
 
 // Keep identifiers from older models usable when introducing behavior keywords.
 Name returns string: 'Boolean' | TypeName;
-TypeName returns string: ID | 'Event' | MACHINE_KEYWORD | 'Initial' | 'State'
+TypeName returns string: ID | 'shared' | 'Event' | MACHINE_KEYWORD | 'Initial' | 'State'
     | 'Transition' | 'on' | 'Receive' | 'at' | 'Case' | 'Emit' | 'Call' | 'requires' | 'or' | SCENARIO_KEYWORD | 'Parallel' | 'Join' | 'Entry' | 'Do' | 'Exit' | FUNCTION_KEYWORD | 'returns' | 'query' | 'Loop' | 'EndLoop' | 'If' | 'EndIf' | 'from' | 'for' | CONTEXT_KEYWORD;
 
 hidden terminal WS: /\s+/;

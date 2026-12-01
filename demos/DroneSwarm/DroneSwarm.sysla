@@ -1,0 +1,10 @@
+Signal StatusReport
+
+Component DroneSwarm
+    Part Drone as drones [1..*]
+    Connection drones[1]:WLAN - drones[2]:WLAN
+    Connection drones[1]:WLAN - drones[3]:WLAN
+    Connection drones[2]:WLAN - drones[3]:WLAN
+
+Component Drone
+    Port WLAN Bidirectional StatusReport shared

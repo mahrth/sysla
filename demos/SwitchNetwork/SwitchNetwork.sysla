@@ -1,0 +1,9 @@
+Signal EthernetFrame
+
+Component SwitchNetwork
+    Part Switch as switches [3]
+    Connection switches[1]:RJ45[1] - switches[2]:RJ45[1]
+    Connection switches[1]:RJ45[2] - switches[3]:RJ45[1]
+
+Component Switch
+    Port RJ45 [8] Bidirectional EthernetFrame

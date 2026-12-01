@@ -1,67 +1,127 @@
-import type { PartComponent, PartPort, Connection, Component, Delegation } from 'sysla-language';
+import { isSingleton, memberName, multiplicityLabel, type Multiplicity, type Component, type Instance, type MemberIndex, type PartComponent,
+    type PartPort, type Port } from 'sysla-language';
 
-export class Anchor {
-    constructor(
-        public partComponent: PartComponent,
-        public partPort: PartPort
-    ) {}
+export interface PartView {
+    instance: Pick<Instance, 'name' | 'multiplicity'>;
+    component: PartComponent['component'];
 }
 
-export class InternalDelegation {
-    port: PartPort;
-    anchor: Anchor;
-
-    constructor(component: Component, delegation: Delegation) {
-        const port = component.ports.find(port => port.port === delegation.port1.ref);
-        const part = component.parts.find(part => part.instance === delegation.components2.ref);
-        const targetPort = part?.component.ref?.ports.find(port => port.port === delegation.port2.ref);
-        if (!port || !part || !targetPort) {
-            throw new Error('Could not resolve delegation references');
-        }
-        this.port = port;
-        this.anchor = new Anchor(part, targetPort);
-    }
+export interface PortView extends Pick<PartPort, 'input' | 'output' | 'bidirectional' | 'shared' | 'signal'> {
+    port: Pick<Port, 'name' | 'multiplicity' | 'subports'>;
 }
 
-export class InternalConnection {
+export interface Anchor {
+    partComponent: PartView;
+    partPort: PortView;
+}
+
+export interface InternalConnection {
     anchor1: Anchor;
     anchor2: Anchor;
+}
 
-    constructor(anchor1: Anchor | Connection, anchor2?: Anchor) {
-        if (anchor2) {
-            // Constructor: new InternalConnection(anchor1, anchor2)
-            this.anchor1 = anchor1 as Anchor;
-            this.anchor2 = anchor2;
-        } else {
-            // Constructor: new InternalConnection(connection)
-            const connection = anchor1 as Connection;
-            
-            // Find part components for both ends
-            const component = this.findComponent(connection);
-            const partComponent1 = component?.parts.find(t => t.instance.name === connection.components1?.ref?.name);
-            const partComponent2 = component?.parts.find(t => t.instance.name === connection.components2?.ref?.name);
-            
-            // Find part ports for both ends
-            const partPort1 = partComponent1?.component?.ref?.ports.find(p => p.port.name === connection.port1?.ref?.name);
-            const partPort2 = partComponent2?.component?.ref?.ports.find(p => p.port.name === connection.port2?.ref?.name);
-            
-            if (!partComponent1 || !partComponent2 || !partPort1 || !partPort2) {
-                throw new Error('Could not resolve connection references');
-            }
-            
-            this.anchor1 = new Anchor(partComponent1, partPort1);
-            this.anchor2 = new Anchor(partComponent2, partPort2);
-        }
+export interface InternalDelegation {
+    port: PortView;
+    anchor: Anchor;
+}
+
+/** Dense, one-based occurrences. Both ends of a connection and the target of a delegation allocate parts. */
+export function concretePartCounts(component: Component): Map<Instance, number> {
+    const counts = new Map(component.parts.map(({ instance }) => [instance, instance.multiplicity?.lower ?? 1]));
+    function include(instance: Instance | undefined, index?: MemberIndex) {
+        if (instance && index) counts.set(instance, Math.max(counts.get(instance)!, index.value));
+    }
+    for (const link of component.connections) {
+        include(link.components1.ref, link.components1Index);
+        include(link.components2.ref, link.components2Index);
+    }
+    for (const link of component.delegations) include(link.components2.ref, link.components2Index);
+    return counts;
+}
+
+// A full composition also shows unwired members. Keep large or open ranges compact.
+function remainingName(name: string, value: Multiplicity, used: number): string | undefined {
+    const upper = (value.upper ?? value.lower) - used;
+    if (!value.unbounded && upper === 0) return undefined;
+    const count = multiplicityLabel({
+        lower: value.lower - used, upper: value.upper === undefined ? undefined : upper, unbounded: value.unbounded
+    });
+    return `${name} (remaining)${count}`;
+}
+
+/** Intern referenced occurrences so tables, detail views and edges share endpoint identities. */
+export class Composition {
+    readonly connections: InternalConnection[];
+    readonly delegations: InternalDelegation[];
+    private readonly instances = new Map<PartComponent, Map<number, PartView>>();
+    private readonly sockets = new Map<PartView | Component, Map<PartPort, Map<number, PortView>>>();
+
+    constructor(readonly owner: Component) {
+        this.connections = owner.connections.map(link => ({
+            anchor1: this.anchor(link.components1.ref!, link.components1Index, link.port1.ref!, link.port1Index),
+            anchor2: this.anchor(link.components2.ref!, link.components2Index, link.port2.ref!, link.port2Index)
+        }));
+        this.delegations = owner.delegations.map(link => ({
+            port: this.socket(owner, link.port1.ref!, link.port1Index),
+            anchor: this.anchor(link.components2.ref!, link.components2Index, link.port2.ref!, link.port2Index)
+        }));
     }
 
-    private findComponent(connection: Connection): Component | undefined {
-        let node: any = connection;
-        while (node) {
-            if (node.$type === 'Component') {
-                return node as Component;
+    parts(): PartView[] {
+        const counts = concretePartCounts(this.owner);
+        return this.owner.parts.flatMap(part => {
+            if (isSingleton(part.instance.multiplicity)) return [part];
+            const members = this.instances.get(part);
+            const views = members ? [...members.values()] : [];
+            const remaining = counts.get(part.instance)! - views.length;
+            if (remaining > 0) {
+                const label = members ? ' (remaining)' : '';
+                const name = `${part.instance.name}${label} [${remaining}]`;
+                views.push({ component: part.component, instance: { name } });
             }
-            node = node.$container;
+            return views;
+        });
+    }
+
+    ports(part?: PartView): PortView[] {
+        const ports = part ? part.component.ref!.ports : this.owner.ports;
+        const sockets = this.sockets.get(part ?? this.owner);
+        return ports.flatMap(port => {
+            const members = sockets?.get(port);
+            if (!members) return [port];
+            const views = [...members.values()];
+            const name = remainingName(port.port.name, port.port.multiplicity!, members.size);
+            if (name) views.push({ ...port, port: { name, subports: port.port.subports } });
+            return views;
+        });
+    }
+
+    private anchor(instance: Instance, index: MemberIndex | undefined, port: Port, socketIndex?: MemberIndex): Anchor {
+        const part = instance.$container;
+        let view: PartView = part;
+        if (index && !isSingleton(instance.multiplicity)) {
+            const members = this.instances.get(part) ?? new Map<number, PartView>();
+            view = members.get(index.value) ?? {
+                component: part.component, instance: { name: memberName(instance.name, index) }
+            };
+            members.set(index.value, view);
+            this.instances.set(part, members);
         }
-        return undefined;
+        return { partComponent: view, partPort: this.socket(view, port, socketIndex) };
+    }
+
+    private socket(owner: PartView | Component, port: Port, index?: MemberIndex): PortView {
+        const declaration = port.$container;
+        if (declaration.$type !== 'PartPort') throw new Error('Expected a top-level port');
+        if (!index || isSingleton(port.multiplicity)) return declaration;
+        const ports = this.sockets.get(owner) ?? new Map<PartPort, Map<number, PortView>>();
+        const members = ports.get(declaration) ?? new Map<number, PortView>();
+        const view = members.get(index.value) ?? {
+            ...declaration, port: { name: memberName(port.name, index), subports: port.subports }
+        };
+        members.set(index.value, view);
+        ports.set(declaration, members);
+        this.sockets.set(owner, ports);
+        return view;
     }
 }

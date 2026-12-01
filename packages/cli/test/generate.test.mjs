@@ -637,7 +637,9 @@ test('exports the guard, event origin and detector loop in the integrated stage'
     const loop = target(node('initializeAverage(firstFrame)'));
     const receive = target(loop);
     const decision = node('differenceExceedsThreshold(frame)');
-    assert.equal(target(receive), decision);
+    const compare = node('compareWithAverage(frame)');
+    assert.equal(target(receive), compare);
+    assert.equal(target(compare), decision);
     const emit = node('Emit MotionDetected');
     assert.equal(target(decision, ' \\[label="true"\\]'), emit);
     const merge = target(decision, ' \\[label="false"\\]');
@@ -709,4 +711,83 @@ test('mirrors model folders under the source root without mixing variants', t =>
     assert.equal(outside.status, 1);
     assert.match(outside.stderr, /outside source root/);
     assert.equal(existsSync(path.join(cwd, 'invalid')), false);
+});
+
+for (const demo of ['SwitchNetwork', 'DroneSwarm']) {
+    test(`generates the generic and concrete ${demo} compositions`, t => {
+        const file = demo + '.sysla';
+        const result = generate(t, { [file]: readFileSync(path.join(demosPath, demo, file), 'utf8') }, file);
+        assert.equal(result.status, 0, result.stderr);
+        const dir = path.join(result.output, demo);
+        const text = readFileSync(path.join(dir, demo + '.txt'), 'utf8');
+        const graph = readGraph(path.join(dir, demo, demo + '_Composition.dot'));
+        const switchDemo = demo === 'SwitchNetwork';
+        const name = switchDemo ? 'switches' : 'drones';
+        const type = switchDemo ? 'Switch' : 'Drone';
+        const endpoint = (i, port) => portId(graph, `${name}[${i}]:${type}`, port);
+        const pairs = switchDemo ? [
+            [endpoint(1, 'RJ45[1]'), endpoint(2, 'RJ45[1]')],
+            [endpoint(1, 'RJ45[3]'), endpoint(3, 'RJ45[1]')]
+        ] : [
+            [endpoint(1, 'WLAN'), endpoint(2, 'WLAN')],
+            [endpoint(1, 'WLAN'), endpoint(3, 'WLAN')],
+            [endpoint(2, 'WLAN'), endpoint(3, 'WLAN')]
+        ];
+        assert.deepEqual(graph.edges.map(edge => [edge.from, edge.to]), pairs);
+        const detail = readGraph(path.join(dir, demo, `${demo}_Composition_${name}[2].dot`));
+        assert.equal(detail.edges.length, switchDemo ? 1 : 2);
+        assert.ok(text.includes(switchDemo ? 'switches[1]:RJ45[3]' : 'drones[3]:WLAN'));
+        const decl = readFileSync(path.join(dir, demo, demo + '_Decomposition.dot'), 'utf8');
+        assert.ok(decl.includes(switchDemo ? 'switches [3]' : 'drones [1..*]'));
+        if (switchDemo) portId(graph, 'switches[1]:Switch', 'RJ45 (remaining) [6]');
+    });
+}
+
+test('renders indexed boundary sockets and the unwired members of an open role', t => {
+    const result = generate(t, { 'Main.sysla': `
+        Component Device Port P [3]
+        Component Root Port External [2] Part Device as unit [2..*]
+        Delegation External[2] - unit[2]:P[3]` });
+    assert.equal(result.status, 0, result.stderr);
+    const dir = path.join(result.output, 'Main', 'Root');
+    for (const file of ['Root_Composition.dot', 'Root_Composition_unit[2].dot']) {
+        const graph = readGraph(path.join(dir, file));
+        assert.equal(graph.edges.length, 1);
+        assert.equal(graph.nodes.get(graph.edges[0].from).name, 'External[2]');
+        assert.equal(graph.edges[0].to, portId(graph, 'unit[2]:Device', 'P[3]'));
+    }
+    assert.ok(readFileSync(path.join(dir, 'Root_Composition.dot'), 'utf8').includes('unit (remaining) [1]'));
+});
+
+test('infers four drones from wiring without changing the open role or adding implicit links', t => {
+    const model = readFileSync(path.join(demosPath, 'DroneSwarm', 'DroneSwarm.sysla'), 'utf8')
+        .replace('Component Drone\n', 'Connection drones[3]:WLAN - drones[4]:WLAN\nComponent Drone\n');
+    const result = generate(t, { 'DroneSwarm.sysla': model }, 'DroneSwarm.sysla');
+    assert.equal(result.status, 0, result.stderr);
+    const dir = path.join(result.output, 'DroneSwarm');
+    assert.match(readFileSync(path.join(dir, 'DroneSwarm.txt'), 'utf8'), /drones \[1\.\.\*\] \(composition: 4\)/);
+    const graph = readGraph(path.join(dir, 'DroneSwarm', 'DroneSwarm_Composition.dot'));
+    assert.equal(graph.edges.length, 4);
+    assert.deepEqual([graph.edges[3].from, graph.edges[3].to],
+        [portId(graph, 'drones[3]:Drone', 'WLAN'), portId(graph, 'drones[4]:Drone', 'WLAN')]);
+});
+
+test('counts sparse part indices, unwired required members and absent optional parts', t => {
+    const result = generate(t, { 'Main.sysla': `
+        Component Device Port P
+        Component Root Port External
+            Part Device as used [1..8]
+            Part Device as spare [2..*]
+            Part Device as optional [0..1]
+            Delegation External - used[6]:P` });
+    assert.equal(result.status, 0, result.stderr);
+    const dir = path.join(result.output, 'Main', 'Root');
+    const graph = readGraph(path.join(dir, 'Root_Composition.dot'));
+    const names = [...graph.nodes.values()].map(node => node.name);
+    assert.ok(names.includes('used[6]:Device'));
+    assert.ok(names.includes('used (remaining) [5]:Device'));
+    assert.ok(names.includes('spare [2]:Device'));
+    assert.ok(!names.some(name => name.includes('optional')));
+    const declaration = readFileSync(path.join(dir, 'Root_Decomposition.dot'), 'utf8');
+    assert.ok(declaration.includes('optional [0..1]'));
 });

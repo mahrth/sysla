@@ -1,4 +1,5 @@
-import type { Model, Component, PartPort, ScenarioAction } from 'sysla-language';
+import { memberName, multiplicityLabel, type Model, type Component, type PartPort, type ScenarioAction } from 'sysla-language';
+import { concretePartCounts } from './generator-helpers.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -75,9 +76,13 @@ export class GeneratorText {
         
         // Parts
         if (component.parts.length > 0) {
+            const counts = concretePartCounts(component);
             output += '  Parts:\n';
             for (const part of component.parts) {
-                output += `    - ${part.component.ref?.name || '???'} as ${part.instance.name}\n`;
+                const range = part.instance.multiplicity;
+                const count = range && (range.unbounded || range.upper !== undefined)
+                    ? ` (composition: ${counts.get(part.instance)})` : '';
+                output += `    - ${part.component.ref?.name || '???'} as ${part.instance.name}${multiplicityLabel(range)}${count}\n`;
             }
         }
         
@@ -85,10 +90,10 @@ export class GeneratorText {
         if (component.connections.length > 0) {
             output += '  Connections:\n';
             for (const connection of component.connections) {
-                const component1 = connection.components1?.$refText || connection.components1?.ref?.name || '???';
-                const component2 = connection.components2?.$refText || connection.components2?.ref?.name || '???';
-                const port1 = (connection.port1 as any)?.$refText || (connection.port1 as any)?.ref?.name || '???';
-                const port2 = (connection.port2 as any)?.$refText || (connection.port2 as any)?.ref?.name || '???';
+                const component1 = memberName(connection.components1.$refText, connection.components1Index);
+                const component2 = memberName(connection.components2.$refText, connection.components2Index);
+                const port1 = memberName(connection.port1.$refText, connection.port1Index);
+                const port2 = memberName(connection.port2.$refText, connection.port2Index);
                 
                 output += `    - ${component1}:${port1} -> ${component2}:${port2}\n`;
             }
@@ -98,9 +103,9 @@ export class GeneratorText {
         if (component.delegations.length > 0) {
             output += '  Delegations:\n';
             for (const delegation of component.delegations) {
-                const component2 = delegation.components2?.$refText || delegation.components2?.ref?.name || '???';
-                const port1 = (delegation.port1 as any)?.$refText || (delegation.port1 as any)?.ref?.name || '???';
-                const port2 = (delegation.port2 as any)?.$refText || (delegation.port2 as any)?.ref?.name || '???';
+                const component2 = memberName(delegation.components2.$refText, delegation.components2Index);
+                const port1 = memberName(delegation.port1.$refText, delegation.port1Index);
+                const port2 = memberName(delegation.port2.$refText, delegation.port2Index);
                 
                 output += `    - ${port1} -> ${component2}:${port2}\n`;
             }
@@ -111,7 +116,7 @@ export class GeneratorText {
 
     private generatePort(partPort: PartPort, indent: string): string {
         const port = partPort.port;
-        let output = `${indent}Port ${port.name}`;
+        let output = `${indent}Port ${port.name}${multiplicityLabel(port.multiplicity)}`;
         
         // Direction
         if (partPort.output) {
@@ -127,12 +132,13 @@ export class GeneratorText {
             output += ` Signal: ${partPort.signal.ref?.name || '???'}`;
         }
         
+        if (partPort.shared) output += ' (shared)';
         output += '\n';
         
         // Subports (if present)
         if (port.subports && port.subports.length > 0) {
             for (const subport of port.subports) {
-                output += `${indent}  [${subport.name}]\n`;
+                output += `${indent}  [${subport.name}${multiplicityLabel(subport.multiplicity)}]\n`;
             }
         }
         

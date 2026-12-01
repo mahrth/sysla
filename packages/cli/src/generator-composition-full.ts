@@ -1,6 +1,6 @@
 import type { Model, Component } from 'sysla-language';
 import { GraphVizGeneratorBase, type GraphGenerator } from './graphviz-generator.js';
-import { InternalConnection, InternalDelegation } from './generator-helpers.js';
+import { Composition } from './generator-helpers.js';
 
 export class GeneratorCompositionFull extends GraphVizGeneratorBase implements GraphGenerator {
 
@@ -26,20 +26,20 @@ export class GeneratorCompositionFull extends GraphVizGeneratorBase implements G
             return output + this.renderComponentNode(component) + '}\n';
         }
 
-        const external = this.renderExternalPorts(component);
+        const view = new Composition(component);
+        const external = this.renderExternalPorts(component, view.ports());
         output += external.output;
 
-        for (const part of component.parts) {
+        for (const part of view.parts()) {
             if (part.component.ref) {
-                output += this.renderComponentNode(part.component.ref, part);
+                output += this.renderComponentNode(part.component.ref, part, view.ports(part));
             }
         }
-        for (const connection of component.connections) {
-            output += this.renderConnection(new InternalConnection(connection));
+        for (const connection of view.connections) {
+            output += this.renderConnection(connection);
         }
 
-        for (const delegation of component.delegations) {
-            const resolved = new InternalDelegation(component, delegation);
+        for (const resolved of view.delegations) {
             output += this.renderDelegation(resolved, external.nodes.get(resolved.port)!);
         }
         return output + '}\n';

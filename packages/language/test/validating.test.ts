@@ -214,3 +214,55 @@ describe('Validating delegations', () => {
         expect(errors).toEqual(['Port ist mehrfach verbunden.']);
     });
 });
+
+describe('Part and port multiplicities', () => {
+    const model = `Signal Data
+        Component Device Port Socket [4] [Port Pin] Bidirectional Data
+        Component Root Port External [2] Bidirectional Data Part Device as units [2..*]
+    `;
+    test('resolves concrete part and port members in connections and delegations', async () => {
+        expect(await errorMessages(model + `
+            Connection units[2]:Socket[1] - units[1]:Socket[1]
+            Delegation External[2] - units[4]:Socket[2]
+        `)).toEqual([]);
+    });
+    test.each([
+        'Connection units:Socket[1] - units[2]:Socket[2]',
+        'Connection units[1]:Socket - units[2]:Socket[2]',
+        'Connection units[0]:Socket[1] - units[2]:Socket[2]',
+        'Connection units[9007199254740992]:Socket[1] - units[2]:Socket[2]',
+        'Delegation External[1] - units[2]:Socket[5]',
+        'Delegation External - units[2]:Socket[2]',
+        'Delegation External[1] - units[1]:Socket[1] Connection units[1]:Socket[1] - units[2]:Socket[2]'
+    ])('rejects invalid selection or reuse: %s', async wiring => {
+        expect((await errorMessages(model + wiring)).length).toBeGreaterThan(0);
+    });
+    test('allows part indices up to a finite upper bound, including optional members', async () => {
+        for (const range of ['[0..1]', '[0..3]', '[2..3]', '[3]']) {
+            const last = range === '[0..1]' ? 1 : 3;
+            const declaration = `Component A Port P Component Root Port External Part A as a ${range}`;
+            expect(await errorMessages(declaration + ` Delegation External - a[${last}]:P`)).toEqual([]);
+            expect(await errorMessages(declaration + ` Delegation External - a[${last + 1}]:P`)).toHaveLength(1);
+        }
+    });
+    test('rejects inverted and unsafe bounds', async () => {
+        const errors = await errorMessages('Component A Port P [5..2] Component B Part A as a [9007199254740992]');
+        expect(errors).toHaveLength(2);
+    });
+    test('reserves an optional part for configurations that guarantee its existence', async () => {
+        expect(await errorMessages('Component A Port P Component Root Part A as a [0..1]')).toEqual([]);
+        expect(await errorMessages('Component A Port P Function f() Component Root Part A as a [0..1] Scenario S Scenario Root.S a.f')).toHaveLength(1);
+    });
+    test('treats a singleton and its explicit first member as the same socket', async () => {
+        expect(await errorMessages(`Component A Port P [1] Component R Part A as a [1] Part A as b Part A as c
+            Connection a:P - b:P Connection a[1]:P[1] - c:P`)).toContain('Port ist mehrfach verbunden.');
+    });
+    test('shared allows distinct peers, rejects duplicate links and exclusive delegation', async () => {
+        const shared = `Signal Data Component A Port P Bidirectional Data shared
+            Component Root Port Boundary Bidirectional Data Part A as a [3]
+            Connection a[1]:P - a[2]:P Connection a[3]:P - a[1]:P `;
+        expect(await errorMessages(shared)).toEqual([]);
+        expect(await errorMessages(shared + 'Connection a[2]:P - a[1]:P')).toHaveLength(1);
+        expect(await errorMessages(shared + 'Delegation Boundary - a[1]:P')).toContain('Port ist mehrfach verbunden.');
+    });
+});

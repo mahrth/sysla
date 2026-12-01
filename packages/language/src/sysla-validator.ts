@@ -1,6 +1,7 @@
 import type { ValidationAcceptor, ValidationChecks } from 'langium';
-import type { SyslaAstType, Component, Connection, Delegation, PartPort, Instance, Call, QueryInvocation, StateAction, ScenarioAction } from './generated/ast.js';
+import type { SyslaAstType, Component, Connection, Delegation, PartPort, Port, MemberIndex, Instance, Call, QueryInvocation, StateAction, ScenarioAction } from './generated/ast.js';
 import type { SyslaServices } from './sysla-module.js';
+import { isSingleton, memberName } from './multiplicity.js';
 import { visibleBindings } from './sysla-scope-provider.js';
 import { isCall, isReceive } from './generated/ast.js';
 import { type AstNode, AstUtils } from 'langium';
@@ -24,6 +25,15 @@ export function registerValidationChecks(services: SyslaServices) {
             },
             validator.checkMehrfachverbindungen
         ],
+        Multiplicity: (value, accept) => {
+            if (!Number.isSafeInteger(value.lower) ||
+                (value.upper !== undefined && (!Number.isSafeInteger(value.upper) || value.upper < value.lower))) {
+                accept('error', 'Multiplicity bounds must be safe integers in ascending order.', { node: value });
+            }
+        },
+        FunctionalContext: (view, accept) => checkSelection(view.subject.ref, undefined, view, 'subject', accept),
+        Interaction: (interaction, accept) => checkSelection(interaction.neighbor.ref, undefined, interaction, 'neighbor', accept),
+        EventDeclaration: (event, accept) => checkSelection(event.part?.ref, undefined, event, 'part', accept),
         Signal: (signal, accept) => checkUniqueNames(signal.values, accept),
         State: (state, accept) => {
             const kinds = new Set<string>();
@@ -36,13 +46,17 @@ export function registerValidationChecks(services: SyslaServices) {
         },
         MachineDefinition: (machine, accept) => checkUniqueNames(machine.states, accept),
         Guard: (guard, accept) => {
+            checkSelection(guard.part.ref, undefined, guard, 'part', accept);
             const operation = guard.operation.ref;
             if (operation && !(operation.query && operation.result?.boolean && !operation.parameters.length)) {
                 accept('error', 'A guard requires a parameterless Boolean query.', { node: guard, property: 'operation' });
             }
         },
         StateAction: checkImplicitCall,
-        ScenarioAction: checkImplicitCall,
+        ScenarioAction: (action, accept) => {
+            checkSelection(action.part.ref, undefined, action, 'part', accept);
+            checkImplicitCall(action, accept);
+        },
         Call: checkArguments,
         Loop: (loop, accept) => {
             const next = loop.$container.steps[(loop.$containerIndex ?? 0) + 1];
@@ -61,6 +75,7 @@ export function registerValidationChecks(services: SyslaServices) {
             }
         },
         Receive: (receive, accept) => {
+            checkSelection(receive.port.ref, undefined, receive, 'port', accept);
             if (visibleBindings(receive).some(binding => binding.name === receive.name)) {
                 accept('error', `Duplicate name '${receive.name}'.`, { node: receive, property: 'name' });
             }
@@ -137,56 +152,43 @@ export class SyslaValidator {
      * Prüft auf mehrfach verbundene Ports in Verbindungen und Delegationen
      */
     checkMehrfachverbindungen(komponente: Component, accept: ValidationAcceptor): void {
-        const verwendeteAnker = new Map<Instance, Set<PartPort>>();
-        const verwendetePorts = new Set<PartPort>();
+        const occupied = new Map<string, boolean>();
+        const links = new Set<string>();
 
-        // Instanz und Port anhand ihrer Identität unterscheiden, unabhängig von Namen.
-        const registriereAnker = (instanz: Instance, port: PartPort): boolean => {
-            const ports = verwendeteAnker.get(instanz) ?? new Set<PartPort>();
-            if (ports.has(port)) {
-                return false;
+        function endpoint(node: Connection | Delegation, side: '1' | '2') {
+            const portProperty = `port${side}` as const;
+            const port = node[portProperty]?.ref;
+            const portIndex = node[`port${side}Index`];
+            checkSelection(port, portIndex, node, portProperty, accept);
+            if (!port) return;
+            const outer = node.$type === 'Delegation' && side === '1';
+            let owner = '';
+            if (!outer) {
+                const partProperty = side === '1' ? 'components1' : 'components2';
+                const part = side === '1' && node.$type === 'Connection' ? node.components1.ref : node.components2.ref;
+                const index = side === '1' && node.$type === 'Connection' ? node.components1Index : node.components2Index;
+                checkSelection(part, index, node, partProperty, accept);
+                if (!part) return;
+                owner = memberName(String(part.$container.$containerIndex), isSingleton(part.multiplicity) ? undefined : index);
             }
-            ports.add(port);
-            verwendeteAnker.set(instanz, ports);
-            return true;
-        };
-
-        // Prüfe Verbindungen
-        for (const verbindung of komponente.connections) {
-            const port1 = this.getPortVonInstanz(verbindung.components1?.ref, verbindung.port1?.ref);
-            const port2 = this.getPortVonInstanz(verbindung.components2?.ref, verbindung.port2?.ref);
-
-            if (port1 && verbindung.components1?.ref) {
-                if (!registriereAnker(verbindung.components1.ref, port1)) {
-                    accept('error', 'Port ist mehrfach verbunden.', { node: verbindung, property: 'port1' });
-                }
+            const key = owner + ':' + memberName(String(port.$container.$containerIndex), isSingleton(port.multiplicity) ? undefined : portIndex);
+            const shareable = node.$type === 'Connection' && port.$container.$type === 'PartPort' && port.$container.shared;
+            if (occupied.has(key) && !(occupied.get(key) && shareable)) {
+                accept('error', 'Port ist mehrfach verbunden.', { node, property: portProperty });
             }
-
-            if (port2 && verbindung.components2?.ref) {
-                if (!registriereAnker(verbindung.components2.ref, port2)) {
-                    accept('error', 'Port ist mehrfach verbunden.', { node: verbindung, property: 'port2' });
-                }
-            }
+            occupied.set(key, shareable && (occupied.get(key) ?? true));
+            return key;
         }
 
-        // Prüfe Delegationen
-        for (const delegation of komponente.delegations) {
-            // port1: Port der Komponente selbst
-            const port1 = komponente.ports.find(p => p.port.name === delegation.port1?.ref?.name);
-            if (port1) {
-                if (verwendetePorts.has(port1)) {
-                    accept('error', 'Port ist mehrfach verbunden.', { node: delegation, property: 'port1' });
-                } else {
-                    verwendetePorts.add(port1);
+        for (const node of [...komponente.connections, ...komponente.delegations]) {
+            const a = endpoint(node, '1');
+            const b = endpoint(node, '2');
+            if (node.$type === 'Connection' && a && b) {
+                const key = [a, b].sort().join('-');
+                if (a === b || links.has(key)) {
+                    accept('error', 'A connection needs two distinct endpoints and may only be declared once.', { node });
                 }
-            }
-
-            // port2: Port der Instanz
-            const port2 = this.getPortVonInstanz(delegation.components2?.ref, delegation.port2?.ref);
-            if (port2 && delegation.components2?.ref) {
-                if (!registriereAnker(delegation.components2.ref, port2)) {
-                    accept('error', 'Port ist mehrfach verbunden.', { node: delegation, property: 'port2' });
-                }
+                links.add(key);
             }
         }
     }
@@ -335,6 +337,22 @@ export class SyslaValidator {
         return komponente.ports.find((bp: PartPort) => bp.port.name === port.name);
     }
 
+}
+
+function checkSelection(target: Instance | Port | undefined, index: MemberIndex | undefined,
+    node: AstNode, property: string, accept: ValidationAcceptor): void {
+    if (!target) return;
+    if (!index && !isSingleton(target.multiplicity)) {
+        accept('error', `'${target.name}' does not denote exactly one member here.`, { node, property });
+    } else if (index) {
+        const range = target.multiplicity;
+        const limit = target.$type === 'Instance' && range
+            ? (range.unbounded ? Infinity : range.upper ?? range.lower)
+            : range?.lower;
+        if (limit === undefined || !Number.isSafeInteger(index.value) || index.value < 1 || index.value > limit) {
+            accept('error', `Index outside the allowed one-based range of '${target.name}'.`, { node: index });
+        }
+    }
 }
 
 function checkUniqueNames(nodes: Array<AstNode & { name: string }>, accept: ValidationAcceptor, seen = new Set<string>()): void {

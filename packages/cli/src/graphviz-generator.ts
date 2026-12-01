@@ -1,5 +1,5 @@
-import type { PartComponent, PartPort, Component, Model } from 'sysla-language';
-import type { Anchor, InternalConnection, InternalDelegation } from './generator-helpers.js';
+import { multiplicityLabel, type Component, type Model } from 'sysla-language';
+import type { Anchor, InternalConnection, InternalDelegation, PartView, PortView } from './generator-helpers.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -79,7 +79,7 @@ export class GraphVizGeneratorBase {
         fs.writeFileSync(path.join(outputDir, `${nameGraph}.dot`), dotContent);
     }
 
-    protected getPortNodeId(port: PartPort, instance?: PartComponent): string {
+    protected getPortNodeId(port: PortView, instance?: PartView): string {
         return instance ? this.getNodeId(instance, port.port.name) : this.getNodeId(port);
     }
 
@@ -87,8 +87,8 @@ export class GraphVizGeneratorBase {
         return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
-    protected renderComponentNode(component: Component, instance?: PartComponent, ports = component.ports): string {
-        const name = instance ? `${instance.instance.name}:${component.name}` : component.name;
+    protected renderComponentNode(component: Component, instance?: PartView, ports: PortView[] = component.ports): string {
+        const name = instance ? `${instance.instance.name}${multiplicityLabel(instance.instance.multiplicity)}:${component.name}` : component.name;
         return this.renderPortTable(this.getNodeId(instance ?? component), name, instance ? 'Instance' : 'Component', ports, instance);
     }
 
@@ -96,8 +96,8 @@ export class GraphVizGeneratorBase {
         nodeId: string,
         name: string,
         type: string,
-        ports: PartPort[],
-        instance?: PartComponent,
+        ports: PortView[],
+        instance?: PartView,
         boundary = false
     ): string {
         const left = ports.filter(port => boundary ? port.output : port.input);
@@ -127,18 +127,18 @@ export class GraphVizGeneratorBase {
         return `    ${nodeId} [label=<<TABLE BORDER="1" CELLBORDER="1" CELLSPACING="0" CELLPADDING="4">${rows.join('')}</TABLE>>];\n`;
     }
 
-    private renderPortCell(port: PartPort, instance?: PartComponent, fullWidth = false, color = COLOR_PORT): string {
-        const subports = port.port.subports.map(subport => subport.name);
-        const name = port.port.name + (subports.length ? ` [${subports.join(', ')}]` : '');
+    private renderPortCell(port: PortView, instance?: PartView, fullWidth = false, color = COLOR_PORT): string {
+        const subports = port.port.subports.map(subport => subport.name + multiplicityLabel(subport.multiplicity));
+        const name = port.port.name + multiplicityLabel(port.port.multiplicity) + (subports.length ? ` [${subports.join(', ')}]` : '');
         const direction = port.input ? 'Input' : port.output ? 'Output' : port.bidirectional ? 'Bidirectional' : 'Port';
         const signal = port.signal?.ref;
-        const details = signal ? `${direction} ${signal.name}` : direction;
+        const details = (signal ? `${direction} ${signal.name}` : direction) + (port.shared ? ' (shared)' : '');
         return `<TD PORT="${this.getPortNodeId(port, instance)}"${fullWidth ? ' COLSPAN="2"' : ''} ALIGN="CENTER" BALIGN="CENTER" BGCOLOR="${color}"><FONT POINT-SIZE="11">${this.escapeHtml(name)}</FONT><BR/><FONT POINT-SIZE="9">${this.escapeHtml(details)}</FONT></TD>`;
     }
 
-    protected renderExternalPorts(component: Component, ports = component.ports): { output: string; nodes: Map<PartPort, string> } {
+    protected renderExternalPorts(component: Component, ports: PortView[] = component.ports): { output: string; nodes: Map<PortView, string> } {
         let output = '';
-        const nodes = new Map<PartPort, string>();
+        const nodes = new Map<PortView, string>();
         const groups = [
             { suffix: 'inputs', title: 'External inputs', ports: ports.filter(port => port.input), rank: 'source' },
             { suffix: 'outputs', title: 'External outputs', ports: ports.filter(port => port.output), rank: 'sink' },
@@ -175,7 +175,7 @@ export class GraphVizGeneratorBase {
         return `    ${start} -> ${end} [${attributes.join(', ')}];\n`;
     }
 
-    protected getPortEndpoint(nodeId: string, port: PartPort, instance?: PartComponent, boundary = false): string {
+    protected getPortEndpoint(nodeId: string, port: PortView, instance?: PartView, boundary = false): string {
         const side = port.input ? (boundary ? ':e' : ':w') : port.output ? (boundary ? ':w' : ':e') : '';
         return `${nodeId}:${this.getPortNodeId(port, instance)}${side}`;
     }
