@@ -1,0 +1,35 @@
+Signal Command
+Signal Status
+
+// Directions are defined from the client's perspective.
+Signal CommandAndStatus
+    Output Command
+    Input Status
+
+Component Supersystem
+    Part Client as client
+    Part Server as server
+    Connection client:RJ45 - server:RJ45
+
+Component Client
+    Port RJ45 [Port Ethernet] Bidirectional CommandAndStatus
+    Part CommandGenerator as generator
+    Part StatusProcessor as processor
+    Part CommunicationInterface as interface
+    Delegation RJ45 - interface:RJ45
+    Connection generator:LVDS - interface:LVDS_1
+    Connection processor:LVDS - interface:LVDS_2
+
+Component Server
+    Port RJ45 [Port Ethernet] Bidirectional CommandAndStatus conjugated
+
+Component CommandGenerator
+    Port LVDS Output Command
+
+Component StatusProcessor
+    Port LVDS Input Status
+
+Component CommunicationInterface
+    Port LVDS_1 Input Command
+    Port LVDS_2 Output Status
+    Port RJ45 [Port Ethernet] Bidirectional CommandAndStatus

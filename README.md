@@ -2,16 +2,9 @@
 
 SysLa – A Textual DSL for AI-Assisted Model-Based Systems Engineering
 
-SysLa describes the structure of hardware and software systems in text files
-with the `.sysla` extension. Components have ports, contain instances of other
-components, and connect or delegate their interfaces. The language is built
-with Langium and TypeScript.
+SysLa describes the structure of hardware and software systems in text files with the `.sysla` extension. Components have ports, contain instances of other components, and connect or delegate their interfaces. The language is built with Langium and TypeScript.
 
-The current implementation supports editing and validating models in
-VSCodium/VS Code and generating text summaries and system diagrams as
-Graphviz DOT files and PDFs. Hardware and software use the same modeling
-constructs. Simulation, behavioral modeling, and generation of executable
-software for the modeled systems are not implemented yet.
+The current implementation supports editing and validating models in VSCodium/VS Code and generating text summaries and system diagrams as Graphviz DOT files and PDFs. Hardware and software use the same modeling constructs. Simulation, behavioral modeling, and generation of executable software for the modeled systems are not implemented yet.
 
 Jump to: [Quick start](#quick-start) · [Installation](#installation-and-prerequisites) · [Editor](#starting-the-sysla-editor) · [Language](#writing-a-model) · [Diagrams and PDFs](#generating-diagrams-and-pdfs) · [Development](#developing-sysla) · [Troubleshooting](#known-limitations-and-troubleshooting) · [Ideas and TODOs](TODO.md)
 
@@ -49,9 +42,7 @@ In VSCodium, open **Run and Debug** (`Ctrl+Shift+D`), select **Run Extension (No
 
 ### Node.js, npm, and Graphviz
 
-Use Node.js 24 LTS for development. The workspace supports Node.js 22 from
-`22.12.0` and Node.js 24 or newer, with npm `10.2.3` or newer. The Volta entries
-pin the tested environment: Node.js `24.18.0` and npm `11.16.0`.
+Use Node.js 24 LTS for development. The workspace supports Node.js 22 from `22.12.0` and Node.js 24 or newer, with npm `10.2.3` or newer. The Volta entries pin the tested environment: Node.js `24.18.0` and npm `11.16.0`.
 The editor extension requires VSCodium/VS Code `1.91.0` or newer.
 
 Graphviz provides the `dot` command for PDF generation. On Ubuntu:
@@ -69,18 +60,11 @@ dot -V
 ```
 
 Python and pip are not required for the regular SysLa build.
-Running `npm install` from the repository root installs the dependencies
-for all three workspace packages. Keep `package-lock.json` together with the
-package manifests in version control so that other machines use the same
-dependency versions. With a matching lockfile, use `npm ci` for reproducible
-installations.
+Running `npm install` from the repository root installs the dependencies for all three workspace packages. Keep `package-lock.json` together with the package manifests in version control so that other machines use the same dependency versions. With a matching lockfile, use `npm ci` for reproducible installations.
 
 ### npm dependency and installation-script warnings
 
-Check dependency advisories with `npm audit`. `npm audit fix` updates packages
-within the declared version ranges; advisories that require changes to these
-ranges need a deliberate update followed by grammar generation, a clean build,
-and tests:
+Check dependency advisories with `npm audit`. `npm audit fix` updates packages within the declared version ranges; advisories that require changes to these ranges need a deliberate update followed by grammar generation, a clean build, and tests:
 
 ```bash
 npm run langium:generate
@@ -89,22 +73,17 @@ npm test
 ```
 
 Avoid applying `npm audit fix --force` without reviewing its proposed changes.
-The build uses native Node.js file operations instead of `shx`, avoiding its
-additional dependency chain.
+The build uses native Node.js file operations instead of `shx`, avoiding its additional dependency chain.
 
 Recent npm versions also warn about unreviewed dependency installation scripts.
-The root `package.json` explicitly approves `esbuild@0.25.12`: its installer
-prepares and checks the native binary used to bundle the editor extension.
-After intentionally updating esbuild, review the new version's installer before
-approving it from the repository root:
+The root `package.json` explicitly approves `esbuild@0.25.12`: its installer prepares and checks the native binary used to bundle the editor extension. After intentionally updating esbuild, review the new version's installer before approving it from the repository root:
 
 ```bash
 npm approve-scripts --allow-scripts-pending
 npm approve-scripts esbuild
 ```
 
-The first command lists pending scripts; the second records approval for the
-installed esbuild version. See the [npm script-approval documentation](https://docs.npmjs.com/cli/v11/commands/npm-approve-scripts/).
+The first command lists pending scripts; the second records approval for the installed esbuild version. See the [npm script-approval documentation](https://docs.npmjs.com/cli/v11/commands/npm-approve-scripts/). 
 The message about packages "looking for funding" is informational.
 
 ### VSCodium or VS Code on Ubuntu
@@ -120,13 +99,9 @@ sudo apt install ./codium_*_amd64.deb
 
 For automatic updates, configure the repository using the [VSCodium installation instructions](https://vscodium.com/install). Alternatively, install VS Code as a DEB/APT package using the [official Linux instructions](https://code.visualstudio.com/docs/setup/linux).
 
-Flatpak uses an additional runtime environment, which may prevent direct access
-to development tools installed on the host. This can cause differences between
-the Linux terminal and the integrated terminal. The [VS Code Flatpak documentation](https://github.com/flathub/com.visualstudio.code)
-describes SDK extensions and how to use a host shell. The official [VS Code Snap](https://snapcraft.io/code) uses `--classic` and does not use the same sandbox as Flatpak.
+Flatpak uses an additional runtime environment, which may prevent direct access to development tools installed on the host. This can cause differences between the Linux terminal and the integrated terminal. The [VS Code Flatpak documentation](https://github.com/flathub/com.visualstudio.code) describes SDK extensions and how to use a host shell. The official [VS Code Snap](https://snapcraft.io/code) uses `--classic` and does not use the same sandbox as Flatpak.
 
-On Ubuntu, a VSCodium Anylinux AppImage displayed a prompt to disable the
-user namespace restriction system-wide through `/etc/sysctl.d/20-fix-namespaces.conf`. A native VSCodium installation was used instead for the setup described here. Ubuntu uses AppArmor to restrict user namespaces to explicitly permitted applications. If needed, prefer an application-specific permission for the editor over disabling the restriction system-wide. See the [Ubuntu AppArmor documentation](https://documentation.ubuntu.com/security/security-features/privilege-restriction/apparmor/). Using `--no-sandbox` is also not recommended as a permanent solution.
+On Ubuntu, a VSCodium Anylinux AppImage displayed a prompt to disable the user namespace restriction system-wide through `/etc/sysctl.d/20-fix-namespaces.conf`. A native VSCodium installation was used instead for the setup described here. Ubuntu uses AppArmor to restrict user namespaces to explicitly permitted applications. If needed, prefer an application-specific permission for the editor over disabling the restriction system-wide. See the [Ubuntu AppArmor documentation](https://documentation.ubuntu.com/security/security-features/privilege-restriction/apparmor/). Using `--no-sandbox` is also not recommended as a permanent solution.
 
 If tool versions differ between the two terminals, compare:
 
@@ -198,7 +173,54 @@ Port Screw
 Port RJ45 [Port Ethernet] Bidirectional Data
 ```
 
-Subports such as `Ethernet` can be represented. Connections and delegations currently resolve only ports defined directly on the component; addressing nested subports is not implemented. A `Signal` defines a name, not values, units, or calculations.
+Subports such as `Ethernet` can be represented. Connections and delegations currently resolve only ports defined directly on the component; addressing nested subports is not implemented.
+
+### Composite signals on a physical port
+
+Declare the messages exchanged on a single port from one endpoint's perspective (here, Client’s perspective):
+
+```sysla
+Signal Command
+Signal Status
+Signal CommandAndStatus
+    Output Command
+    Input Status
+
+Component Client
+    Port RJ45 [Port Ethernet] Bidirectional CommandAndStatus
+
+Component Server
+    Port RJ45 [Port Ethernet] Bidirectional CommandAndStatus conjugated
+```
+
+The client sends commands and receives status. At the server, `conjugated` reverses each message direction. A connection pairs opposite orientations of the same exchange type.
+A delegation preserves the orientation. The port direction must agree with the effective
+flows: use `Bidirectional` for a mix of inputs and outputs, or the matching direction for a one-way exchange. Composition diagrams label both ends of the physical link.
+
+Each flow references an individual signal, which can also be used on other ports or in 
+other exchanges. The declarations describe permitted directions. They impose no message order.
+
+### Part and port multiplicities
+
+Append a count or range to a part role or port name. An omitted multiplicity denotes exactly one.
+Examples include `Part Drone as drones [1..*]`, `Part Sensor as sensor [0..1]` and
+`Port RJ45 [8] Bidirectional EthernetFrame`. The upper bound can be finite or unbounded.
+A range describes the permitted number of members in a configuration.
+
+In a concrete composition, select sockets and parts with one-based indices:
+
+```sysla
+Part Switch as switches [3]
+Connection switches[1]:RJ45[1] - switches[2]:RJ45[1]
+Connection switches[1]:RJ45[3] - switches[3]:RJ45[1]
+```
+
+The decomposition declares the permitted part count. In the composition, connections and delegations determine the concrete count for each role: take the greater of the declared minimum and the highest part index used. For example, with `Part Drone as drones [1..*]`, using `drones[4]:WLAN` includes drones 1 through 4. Only explicit connections create links. With no wiring, the composition uses the declared minimum. A finite upper bound still applies.
+
+Socket indices select ports guaranteed by their declaration. A part or port declared as exactly one can be used directly. Behavior and functional contexts currently require singleton references. Full compositions show wired members individually and group unwired members. Detail diagrams focus on the selected instance.
+
+Each socket normally has one available connection. Mark a port `shared` to allow distinct
+peers to use the same physical interface, as in `Port WLAN Bidirectional StatusReport shared`. Each `Connection` describes a peer pair. The signal still specifies the information exchanged.
 
 ### Validation rules
 
@@ -208,7 +230,7 @@ The editor checks references and model rules including the following:
 - Directed connections pair `Output` with `Input`.
 - Delegations require matching directions: `Input` to `Input`, `Output` to `Output`.
 - A bidirectional port can only be paired with another bidirectional port.
-- A port on an instance cannot be connected more than once or be both connected and delegated. An external port can only be delegated once.
+- Each port member can be connected once unless declared `shared`. Delegation reserves the port member exclusively.
 
 The implementation is in [sysla-validator.ts](packages/language/src/sysla-validator.ts).
 
@@ -252,7 +274,7 @@ generated/Computer/
 | ------------------------------ | ------------------------------------------------------------------------------ |
 | `<filename>.txt`               | Summary of all signals, components, ports, parts, connections, and delegations |
 | `*_Decomposition.dot`          | Decomposition of a component into its own ports and parts                      |
-| `*_Composition.dot`            | Component and part ports with their connections and delegations               |
+| `*_Composition.dot`            | Component and part ports with their connections and delegations                |
 | `*_Composition_<instance>.dot` | An instance's connections to its neighbors and delegations to external ports   |
 | `gen-pdfs.sh`                  | Script that recursively converts all DOT files in the output folder to PDFs    |
 
@@ -281,10 +303,7 @@ The results are written to `/path/diagrams/MyModel/`.
 
 ### Generating diagrams for model variants
 
-If two variants both use `Supersystem.sysla` as their entry file, the default
-command writes both to `generated/Supersystem/`. Use `--source-root <dir>`
-to give each variant its own output folder. The CLI takes the model folder's
-path relative to the source root and appends it to the output directory.
+If two variants both use `Supersystem.sysla` as their entry file, the default command writes both to `generated/Supersystem/`. Use `--source-root <dir>` to give each variant its own output folder. The CLI takes the model folder's path relative to the source root and appends it to the output directory.
 
 For example, given the following layout, run these commands from the repository root.
 
@@ -293,29 +312,29 @@ npm run gen -- demos/AlarmSystem/v01-functional-context/Supersystem.sysla --sour
 npm run gen -- demos/AlarmSystem/v02-decomposition/Supersystem.sysla --source-root demos
 ```
 
-| Model folder | Output folder |
-| --- | --- |
+| Model folder                                | Output folder                                   |
+| ------------------------------------------- | ----------------------------------------------- |
 | `demos/AlarmSystem/v01-functional-context/` | `generated/AlarmSystem/v01-functional-context/` |
-| `demos/AlarmSystem/v02-decomposition/` | `generated/AlarmSystem/v02-decomposition/` |
+| `demos/AlarmSystem/v02-decomposition/`      | `generated/AlarmSystem/v02-decomposition/`      |
 
 Each output folder contains its own `Supersystem.txt`, component diagrams and
-`gen-pdfs.sh`. Choosing another entry file in the same model folder keeps the
-same output folder and names the text summary after that file.
+`gen-pdfs.sh`. Choosing another entry file in the same model folder keeps the same output folder and names the text summary after that file.
 
 Combine `--source-root demos` with `-d diagrams` to write the second variant to
-`diagrams/AlarmSystem/v02-decomposition/`. The selected model folder must be
-inside the source root or equal to it. In the latter case the CLI writes
-directly into the output directory.
+`diagrams/AlarmSystem/v02-decomposition/`. The selected model folder must be inside the source root or equal to it. In the latter case the CLI writes directly into the output directory.
 
 ## Examples and local models
 
 The [alarm system tutorial](demos/AlarmSystem/README.md) builds a model in four stages, from the functional context to integrated behavior.
 
-| Example                                         | Purpose                                                           |
-| ----------------------------------------------- | ----------------------------------------------------------------- |
-| [Demo1](demos/Demo1/Demo1.sysla)                | Small model with a hierarchy, connections, and delegations        |
-| [DemoMulti1](demos/DemoMulti1/DemoMulti1.sysla) | The same model split across several files                         |
-| [Computer](demos/Computer/Computer.sysla)       | Larger example with mechanical, directed, and bidirectional ports |
+| Example                                                  | Purpose                                                                       |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [Demo1](demos/Demo1/Demo1.sysla)                         | Small model with a hierarchy, connections, and delegations                    |
+| [DemoMulti1](demos/DemoMulti1/DemoMulti1.sysla)          | The same model split across several files                                     |
+| [DroneSwarm](demos/DroneSwarm/DroneSwarm.sysla)          | Variable swarm size and a three-drone composition with shared WLAN interfaces |
+| [SwitchNetwork](demos/SwitchNetwork/SwitchNetwork.sysla) | Variable switch count and individual cables between indexed physical sockets  |
+| [ClientServer](demos/ClientServer/ClientServer.sysla)    | A single physical link carrying commands and status in opposite directions    |
+| [Computer](demos/Computer/Computer.sysla)                | Larger example with mechanical, directed, and bidirectional ports             |
 
 `generated/`, `node_modules/`, build output, and Langium-generated sources are excluded through `.gitignore` and can be regenerated. Keep private model sources outside these output folders, exclude them from Git locally if needed, and back them up separately.
 
@@ -350,8 +369,7 @@ npm run langium:watch
 npm run watch
 ```
 
-The second command watches TypeScript compilation. After changing the extension,
-also run `npm run build` and restart the Extension Development Host so that the bundled `.cjs` files are updated as well.
+The second command watches TypeScript compilation. After changing the extension, also run `npm run build` and restart the Extension Development Host so that the bundled `.cjs` files are updated as well.
 
 ### Running tests
 
@@ -361,16 +379,8 @@ From the repository root:
 npm test
 ```
 
-This builds the workspace and runs the language and CLI tests. The language
-tests cover parsing, reference resolution across components and files, signal
-compatibility, port directions, and multiple connections or delegations. The
-CLI integration tests run the actual command in temporary directories, check
-the versioned examples, and verify that invalid input produces an error exit
-status without creating or overwriting generated artifacts.
-They also check the compact diagram structure and the exact port endpoints of
-connections and delegations. When Graphviz is installed, an additional test
-renders all versioned demo diagrams and checks for errors or port warnings;
-that rendering test is skipped when Graphviz is unavailable.
+This builds the workspace and runs the language and CLI tests. The language tests cover parsing, reference resolution across components and files, signal compatibility, port directions, and multiple connections or delegations. The CLI integration tests run the actual command in temporary directories, check the versioned examples, and verify that invalid input produces an error exit status without creating or overwriting generated artifacts.
+They also check the compact diagram structure and the exact port endpoints of connections and delegations. When Graphviz is installed, an additional test renders all versioned demo diagrams and checks for errors or port warnings; that rendering test is skipped when Graphviz is unavailable.
 
 After building, individual suites can also be run with:
 

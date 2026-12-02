@@ -1,4 +1,4 @@
-import { multiplicityLabel, type Component, type Model } from 'sysla-language';
+import { portFlows, multiplicityLabel, type Component, type Model } from 'sysla-language';
 import type { Anchor, InternalConnection, InternalDelegation, PartView, PortView } from './generator-helpers.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -132,8 +132,9 @@ export class GraphVizGeneratorBase {
         const name = port.port.name + multiplicityLabel(port.port.multiplicity) + (subports.length ? ` [${subports.join(', ')}]` : '');
         const direction = port.input ? 'Input' : port.output ? 'Output' : port.bidirectional ? 'Bidirectional' : 'Port';
         const signal = port.signal?.ref;
-        const details = (signal ? `${direction} ${signal.name}` : direction) + (port.shared ? ' (shared)' : '');
-        return `<TD PORT="${this.getPortNodeId(port, instance)}"${fullWidth ? ' COLSPAN="2"' : ''} ALIGN="CENTER" BALIGN="CENTER" BGCOLOR="${color}"><FONT POINT-SIZE="11">${this.escapeHtml(name)}</FONT><BR/><FONT POINT-SIZE="9">${this.escapeHtml(details)}</FONT></TD>`;
+        const details = (signal ? `${direction} ${signal.name}` : direction) + (port.conjugated ? ' conjugated' : '') + (port.shared ? ' (shared)' : '');
+        const flows = portFlows(port).map(flow => this.detailLine(`${flow.direction} ${flow.name}`)).join('');
+        return `<TD PORT="${this.getPortNodeId(port, instance)}"${fullWidth ? ' COLSPAN="2"' : ''} ALIGN="CENTER" BALIGN="CENTER" BGCOLOR="${color}"><FONT POINT-SIZE="11">${this.escapeHtml(name)}</FONT><BR/><FONT POINT-SIZE="9">${this.escapeHtml(details)}</FONT>${flows}</TD>`;
     }
 
     protected renderExternalPorts(component: Component, ports: PortView[] = component.ports): { output: string; nodes: Map<PortView, string> } {

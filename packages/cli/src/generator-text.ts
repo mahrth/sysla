@@ -1,4 +1,4 @@
-import { memberName, multiplicityLabel, type Model, type Component, type PartPort, type ScenarioAction } from 'sysla-language';
+import { portFlows, memberName, multiplicityLabel, type Model, type Component, type PartPort, type ScenarioAction } from 'sysla-language';
 import { concretePartCounts } from './generator-helpers.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -12,6 +12,7 @@ export class GeneratorText {
         output += '--- Signals ---\n';
         for (const signal of model.signals) {
             output += `Signal: ${signal.name}\n`;
+            for (const flow of signal.flows) output += `  ${flow.direction} ${flow.signal.$refText}\n`;
         }
         output += '\n';
         
@@ -132,9 +133,12 @@ export class GeneratorText {
             output += ` Signal: ${partPort.signal.ref?.name || '???'}`;
         }
         
+        if (partPort.conjugated) output += ' conjugated';
         if (partPort.shared) output += ' (shared)';
         output += '\n';
         
+        for (const flow of portFlows(partPort)) output += `${indent}  ${flow.direction} ${flow.name}\n`;
+
         // Subports (if present)
         if (port.subports && port.subports.length > 0) {
             for (const subport of port.subports) {

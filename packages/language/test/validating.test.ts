@@ -266,3 +266,56 @@ describe('Part and port multiplicities', () => {
         expect(await errorMessages(shared + 'Delegation Boundary - a[1]:P')).toContain('Port ist mehrfach verbunden.');
     });
 });
+
+describe('Static composite signals', () => {
+    const signals = `Signal Command [start, stop]
+        Signal Status as Event
+        Signal ClientExchange Output Command Input Status`;
+    const connection = (client: string, server: string) => `${signals}
+        Component Client Port RJ45 ${client}
+        Component Server Port RJ45 ${server}
+        Component System Part Client as client Part Server as server
+        Connection client:RJ45 - server:RJ45`;
+    const normal = 'Bidirectional ClientExchange';
+    const conjugate = normal + ' conjugated';
+
+    test('connects opposite orientations and reuses a message in another exchange', async () => {
+        expect(await errorMessages(connection(normal, conjugate) + ' Signal MonitorExchange Output Status')).toEqual([]);
+        expect(await errorMessages(connection(conjugate, normal))).toEqual([]);
+    });
+
+    test.each([normal, conjugate])('rejects equal orientations: %s', async port => {
+        expect(await errorMessages(connection(port, port))).toHaveLength(1);
+    });
+
+    test('checks nominal type and overall port direction', async () => {
+        expect(await errorMessages(connection(normal, 'Bidirectional Other conjugated') +
+            ' Signal Other Output Command Input Status')).toHaveLength(1);
+        expect(await errorMessages(`${signals} Component Client Port RJ45 Output ClientExchange`))
+            .toEqual(['The flows of ClientExchange at this port require direction Bidirectional.']);
+        expect(await errorMessages(`${signals} Signal Updates Output Status
+            Component Consumer Port RX Input Updates conjugated`)).toEqual([]);
+        expect(await errorMessages(`${signals} Signal Updates Output Status
+            Component Producer Port TX Bidirectional Updates`)).toHaveLength(1);
+    });
+
+    test('requires a message reference and reports repeated declarations', async () => {
+        expect(await errorMessages('Signal A Output A')).toHaveLength(1);
+        expect(await errorMessages('Signal A Output B Signal B Input A')).toHaveLength(2);
+        expect(await errorMessages('Signal Exchange Output Unknown')).toHaveLength(1);
+        expect(await errorMessages('Signal Message Signal Exchange Input Message Input Message')).toHaveLength(1);
+        expect(await errorMessages('Signal Message Component A Port P Output Message conjugated')).toHaveLength(1);
+    });
+
+    test('preserves the orientation across a delegation', async () => {
+        const delegated = (outer: string) => `${signals}
+            Component Worker Port P ${conjugate}
+            Component Server Port P ${outer} Part Worker as worker Delegation P - worker:P`;
+        expect(await errorMessages(delegated(conjugate))).toEqual([]);
+        expect(await errorMessages(delegated(normal))).toHaveLength(1);
+    });
+
+    test('preserves conjugated as a name in existing models', async () => {
+        expect(await errorMessages('Signal conjugated Component A Port conjugated Input conjugated')).toEqual([]);
+    });
+});

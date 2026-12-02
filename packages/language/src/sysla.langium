@@ -4,7 +4,11 @@ entry Model:
     (signals+=Signal | components+=Component | machines+=MachineDefinition | functions+=FunctionDefinition | scenarios+=ScenarioDefinition | contexts+=FunctionalContext)*;
 
 Signal:
-    'Signal' name=Name ('[' values+=SignalValue (',' values+=SignalValue)* ']')? ('as' event?='Event')?;
+    'Signal' name=Name
+    (flows+=SignalFlow+ | ('[' values+=SignalValue (',' values+=SignalValue)* ']')? ('as' event?='Event')?);
+
+SignalFlow:
+    direction=('Input' | 'Output') signal=[Signal:Name];
 
 Component:
     'Component' name=Name
@@ -18,7 +22,7 @@ PartPort:
     port=Port 
     (
         (output?='Output' | input?='Input' | bidirectional?='Bidirectional') 
-        signal=[Signal:Name]
+        signal=[Signal:Name] (conjugated?='conjugated')?
     )? (shared?='shared')?;
 
 Port:
@@ -91,7 +95,7 @@ Interaction: neighbor=[Instance:Name] direction=('<->' | '->' | '<-') operation=
 
 // Keep identifiers from older models usable when introducing behavior keywords.
 Name returns string: 'Boolean' | TypeName;
-TypeName returns string: ID | 'shared' | 'Event' | MACHINE_KEYWORD | 'Initial' | 'State'
+TypeName returns string: ID | 'conjugated' | 'shared' | 'Event' | MACHINE_KEYWORD | 'Initial' | 'State'
     | 'Transition' | 'on' | 'Receive' | 'at' | 'Case' | 'Emit' | 'Call' | 'requires' | 'or' | SCENARIO_KEYWORD | 'Parallel' | 'Join' | 'Entry' | 'Do' | 'Exit' | FUNCTION_KEYWORD | 'returns' | 'query' | 'Loop' | 'EndLoop' | 'If' | 'EndIf' | 'from' | 'for' | CONTEXT_KEYWORD;
 
 hidden terminal WS: /\s+/;

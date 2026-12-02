@@ -727,7 +727,7 @@ for (const demo of ['SwitchNetwork', 'DroneSwarm']) {
         const endpoint = (i, port) => portId(graph, `${name}[${i}]:${type}`, port);
         const pairs = switchDemo ? [
             [endpoint(1, 'RJ45[1]'), endpoint(2, 'RJ45[1]')],
-            [endpoint(1, 'RJ45[3]'), endpoint(3, 'RJ45[1]')]
+            [endpoint(1, 'RJ45[2]'), endpoint(3, 'RJ45[1]')]
         ] : [
             [endpoint(1, 'WLAN'), endpoint(2, 'WLAN')],
             [endpoint(1, 'WLAN'), endpoint(3, 'WLAN')],
@@ -736,7 +736,7 @@ for (const demo of ['SwitchNetwork', 'DroneSwarm']) {
         assert.deepEqual(graph.edges.map(edge => [edge.from, edge.to]), pairs);
         const detail = readGraph(path.join(dir, demo, `${demo}_Composition_${name}[2].dot`));
         assert.equal(detail.edges.length, switchDemo ? 1 : 2);
-        assert.ok(text.includes(switchDemo ? 'switches[1]:RJ45[3]' : 'drones[3]:WLAN'));
+        assert.ok(text.includes(switchDemo ? 'switches[1]:RJ45[2]' : 'drones[3]:WLAN'));
         const decl = readFileSync(path.join(dir, demo, demo + '_Decomposition.dot'), 'utf8');
         assert.ok(decl.includes(switchDemo ? 'switches [3]' : 'drones [1..*]'));
         if (switchDemo) portId(graph, 'switches[1]:Switch', 'RJ45 (remaining) [6]');
@@ -790,4 +790,32 @@ test('counts sparse part indices, unwired required members and absent optional p
     assert.ok(!names.some(name => name.includes('optional')));
     const declaration = readFileSync(path.join(dir, 'Root_Decomposition.dot'), 'utf8');
     assert.ok(declaration.includes('optional [0..1]'));
+});
+
+test('renders effective message directions at both ends of a single physical connection', t => {
+    const file = 'ClientServer.sysla';
+    const result = generate(t, { [file]: readFileSync(path.join(demosPath, 'ClientServer', file), 'utf8') }, file);
+    assert.equal(result.status, 0, result.stderr);
+    const root = path.join(result.output, 'ClientServer');
+    const text = readFileSync(path.join(root, 'ClientServer.txt'), 'utf8');
+    assert.match(text, /Signal: ClientExchange\n  Output Command\n  Input Status/);
+    assert.match(text, /Signal: ClientExchange conjugated\n +Input Command\n +Output Status/);
+    for (const suffix of ['', '_client', '_server']) {
+        const file = path.join(root, 'Supersystem', `Supersystem_Composition${suffix}.dot`);
+        const graph = readGraph(file);
+        assert.equal(graph.edges.length, 1);
+        assert.match(graph.edges[0].attributes, /dir=both/);
+        const dot = readFileSync(file, 'utf8');
+        assert.match(dot, /Bidirectional ClientExchange<\/FONT>.*?Output Command.*?Input Status/);
+        assert.match(dot, /Bidirectional ClientExchange conjugated<\/FONT>.*?Input Command.*?Output Status/);
+    }
+});
+
+test('links reusable signal types from companion files', t => {
+    const result = generate(t, {
+        'Main.sysla': 'Component Client Port P Bidirectional Exchange',
+        'Exchange.sysla': 'Signal Exchange Output Command Input Status',
+        'Messages.sysla': 'Signal Command Signal Status'
+    });
+    assert.equal(result.status, 0, result.stderr);
 });

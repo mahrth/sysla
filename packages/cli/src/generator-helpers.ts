@@ -6,7 +6,7 @@ export interface PartView {
     component: PartComponent['component'];
 }
 
-export interface PortView extends Pick<PartPort, 'input' | 'output' | 'bidirectional' | 'shared' | 'signal'> {
+export interface PortView extends Pick<PartPort, 'input' | 'output' | 'bidirectional' | 'conjugated' | 'shared' | 'signal'> {
     port: Pick<Port, 'name' | 'multiplicity' | 'subports'>;
 }
 

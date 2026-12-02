@@ -2,6 +2,7 @@ import type { ValidationAcceptor, ValidationChecks } from 'langium';
 import type { SyslaAstType, Component, Connection, Delegation, PartPort, Port, MemberIndex, Instance, Call, QueryInvocation, StateAction, ScenarioAction } from './generated/ast.js';
 import type { SyslaServices } from './sysla-module.js';
 import { isSingleton, memberName } from './multiplicity.js';
+import { portFlows } from './signal-flows.js';
 import { visibleBindings } from './sysla-scope-provider.js';
 import { isCall, isReceive } from './generated/ast.js';
 import { type AstNode, AstUtils } from 'langium';
@@ -34,7 +35,32 @@ export function registerValidationChecks(services: SyslaServices) {
         FunctionalContext: (view, accept) => checkSelection(view.subject.ref, undefined, view, 'subject', accept),
         Interaction: (interaction, accept) => checkSelection(interaction.neighbor.ref, undefined, interaction, 'neighbor', accept),
         EventDeclaration: (event, accept) => checkSelection(event.part?.ref, undefined, event, 'part', accept),
-        Signal: (signal, accept) => checkUniqueNames(signal.values, accept),
+        Signal: (signal, accept) => {
+            checkUniqueNames(signal.values, accept);
+            const seen = new Set<string>();
+            for (const flow of signal.flows) {
+                if (flow.signal.ref?.flows.length) {
+                    accept('error', 'A flow must reference an individual message signal.', { node: flow, property: 'signal' });
+                }
+                const key = `${flow.direction} ${flow.signal.$refText}`;
+                if (seen.has(key)) accept('error', `Duplicate signal flow '${key}'.`, { node: flow, property: 'signal' });
+                seen.add(key);
+            }
+        },
+        PartPort: (port, accept) => {
+            const signal = port.signal?.ref;
+            if (!signal) return;
+            if (!signal.flows.length) {
+                if (port.conjugated) accept('error', 'Only a composite signal can be conjugated.', { node: port, property: 'conjugated' });
+                return;
+            }
+            const directions = new Set(portFlows(port).map(flow => flow.direction));
+            const expected = directions.size > 1 ? 'Bidirectional' : [...directions][0];
+            const actual = port.input ? 'Input' : port.output ? 'Output' : 'Bidirectional';
+            if (actual !== expected) {
+                accept('error', `The flows of ${signal.name} at this port require direction ${expected}.`, { node: port, property: 'signal' });
+            }
+        },
         State: (state, accept) => {
             const kinds = new Set<string>();
             for (const action of state.actions) {
@@ -117,11 +143,11 @@ export function registerValidationChecks(services: SyslaServices) {
             }
         },
         Connection: [
-            validator.checkVerbindungSignalKompatibilitaet,
+            checkPortSignals,
             validator.checkVerbindungRichtung
         ],
         Delegation: [
-            validator.checkDelegationSignalKompatibilitaet,
+            checkPortSignals,
             validator.checkDelegationRichtung
         ]
     };
@@ -194,30 +220,6 @@ export class SyslaValidator {
     }
 
     /**
-     * Prüft, ob die Signale an beiden Ports einer Verbindung kompatibel sind
-     */
-    checkVerbindungSignalKompatibilitaet(verbindung: Connection, accept: ValidationAcceptor): void {
-        const port1 = this.getPortVonInstanz(verbindung.components1?.ref, verbindung.port1?.ref);
-        const port2 = this.getPortVonInstanz(verbindung.components2?.ref, verbindung.port2?.ref);
-
-        if (!port1 || !port2) return; // Bereits durch Referenz-Fehler abgedeckt
-
-        const signal1 = port1.signal?.ref;
-        const signal2 = port2.signal?.ref;
-
-        // Beide haben Signal oder beide haben keins
-        if ((signal1 && !signal2) || (!signal1 && signal2)) {
-            accept('error', 'Nur ein Port hat ein Signal zugewiesen.', { node: verbindung, property: 'port2' });
-            return;
-        }
-
-        // Wenn beide Signale haben, müssen sie gleich sein
-        if (signal1 && signal2 && signal1 !== signal2) {
-            accept('error', 'Die Signale der Ports müssen übereinstimmen.', { node: verbindung, property: 'port2' });
-        }
-    }
-
-    /**
      * Prüft die Richtungskompatibilität bei Verbindungen
      */
     checkVerbindungRichtung(verbindung: Connection, accept: ValidationAcceptor): void {
@@ -249,34 +251,6 @@ export class SyslaValidator {
         if ((aus1 && aus2) || (ein1 && ein2)) {
             accept('error', 'Ein Eingang muss mit einem Ausgang verbunden werden.',
                 { node: verbindung, property: 'port2' });
-        }
-    }
-
-    /**
-     * Prüft Signal-Kompatibilität bei Delegationen
-     */
-    checkDelegationSignalKompatibilitaet(delegation: Delegation, accept: ValidationAcceptor): void {
-        const komponente = AstUtils.getContainerOfType(delegation, (n): n is Component =>
-            n.$type === 'Component'
-        );
-
-        if (!komponente) return;
-
-        const port1 = komponente.ports.find(p => p.port.name === delegation.port1?.ref?.name);
-        const port2 = this.getPortVonInstanz(delegation.components2?.ref, delegation.port2?.ref);
-
-        if (!port1 || !port2) return;
-
-        const signal1 = port1.signal?.ref;
-        const signal2 = port2.signal?.ref;
-
-        if ((signal1 && !signal2) || (!signal1 && signal2)) {
-            accept('error', 'Nur ein Port hat ein Signal zugewiesen.', { node: delegation, property: 'port2' });
-            return;
-        }
-
-        if (signal1 && signal2 && signal1 !== signal2) {
-            accept('error', 'Die Signale der Ports müssen übereinstimmen.', { node: delegation, property: 'port2' });
         }
     }
 
@@ -337,6 +311,24 @@ export class SyslaValidator {
         return komponente.ports.find((bp: PartPort) => bp.port.name === port.name);
     }
 
+}
+
+function checkPortSignals(link: Connection | Delegation, accept: ValidationAcceptor): void {
+    const a = link.port1.ref?.$container;
+    const b = link.port2.ref?.$container;
+    if (a?.$type !== 'PartPort' || b?.$type !== 'PartPort') return;
+    const signal = a.signal?.ref;
+    const other = b.signal?.ref;
+    const info = { node: link, property: 'port2' } as const;
+    if (signal !== other) {
+        accept('error', signal && other ? 'Die Signale der Ports müssen übereinstimmen.' : 'Nur ein Port hat ein Signal zugewiesen.', info);
+    } else if (signal?.flows.length) {
+        if (link.$type === 'Connection' && a.conjugated === b.conjugated) {
+            accept('error', `Connect opposite orientations of ${signal.name}: mark one port as conjugated.`, info);
+        } else if (link.$type === 'Delegation' && a.conjugated !== b.conjugated) {
+            accept('error', `Delegation must preserve the orientation of ${signal.name}.`, info);
+        }
+    }
 }
 
 function checkSelection(target: Instance | Port | undefined, index: MemberIndex | undefined,
