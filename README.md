@@ -325,8 +325,6 @@ Combine `--source-root demos` with `-d diagrams` to write the second variant to
 
 ## Examples and local models
 
-The [alarm system tutorial](demos/AlarmSystem/README.md) builds a model in four stages, from the functional context to integrated behavior.
-
 | Example                                                  | Purpose                                                                       |
 | -------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | [Demo1](demos/Demo1/Demo1.sysla)                         | Small model with a hierarchy, connections, and delegations                    |
@@ -335,6 +333,7 @@ The [alarm system tutorial](demos/AlarmSystem/README.md) builds a model in four 
 | [SwitchNetwork](demos/SwitchNetwork/SwitchNetwork.sysla) | Variable switch count and individual cables between indexed physical sockets  |
 | [ClientServer](demos/ClientServer/ClientServer.sysla)    | A single physical link carrying commands and status in opposite directions    |
 | [Computer](demos/Computer/Computer.sysla)                | Larger example with mechanical, directed, and bidirectional ports             |
+| [AlarmSystem](demos/AlarmSystem/README.md)               | Modeling in four stages, from the functional context to integrated behavior.  |
 
 `generated/`, `node_modules/`, build output, and Langium-generated sources are excluded through `.gitignore` and can be regenerated. Keep private model sources outside these output folders, exclude them from Git locally if needed, and back them up separately.
 
