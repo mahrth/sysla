@@ -92,6 +92,9 @@ for (const [example, diagramCount] of [['Demo1', 17], ['DemoMulti1', 17], ['Comp
         assert.match(readFileSync(path.join(modelDirectory, `${example}.txt`), 'utf8'), /Component: Supersystem/);
         assert.equal(readdirSync(modelDirectory, { recursive: true }).filter(name => name.endsWith('.dot')).length, diagramCount);
         assert.ok(existsSync(path.join(modelDirectory, 'gen-pdfs.sh')));
+        const batch = readFileSync(path.join(modelDirectory, 'gen-pdfs.bat'), 'utf8');
+        assert.ok(batch.startsWith('@echo off\r\n'));
+        assert.ok(batch.includes('dot.exe -Tpdf -o "%%~dpnF.pdf" "%%~fF"'));
         if (example === 'Computer') {
             for (const filename of ['Supersystem_Composition.dot', 'Supersystem_Composition_computer.dot']) {
                 const graph = readGraph(path.join(modelDirectory, 'Supersystem', filename));
@@ -395,6 +398,21 @@ Component Root
 });
 
 const graphvizAvailable = spawnSync('dot', ['-V'], { encoding: 'utf8', timeout: 10000 }).status === 0;
+test('Windows batch renders nested diagrams relative to the script and reports dot failures',
+    { skip: process.platform !== 'win32' || !graphvizAvailable }, t => {
+        const result = generate(t, { 'Main.sysla': 'Component Root' });
+        assert.equal(result.status, 0, result.stderr);
+        const directory = path.join(result.output, 'Main', 'folder with spaces');
+        mkdirSync(directory);
+        const dot = path.join(directory, 'example.dot');
+        writeFileSync(dot, 'digraph G { a -> b }');
+        const render = () => spawnSync('cmd.exe', ['/d', '/c', 'Main\\gen-pdfs.bat'], { cwd: result.output });
+        assert.equal(render().status, 0);
+        assert.match(readFileSync(path.join(directory, 'example.pdf'), 'latin1'), /^%PDF-/);
+        writeFileSync(dot, 'invalid graph');
+        assert.equal(render().status, 1);
+    });
+
 test('Graphviz renders all demo diagrams with valid port references', { skip: !graphvizAvailable }, t => {
     for (const example of ['Demo1', 'DemoMulti1', 'Computer']) {
         const files = Object.fromEntries(readdirSync(path.join(demosPath, example))

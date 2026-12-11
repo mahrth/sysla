@@ -74,15 +74,33 @@ export function generateJavaScript(
         );
     }
     
-    // 4. Generate shell script (recursively)
+    // Include both renderers so the generated folder can be shared across platforms.
     if (allGraphNames.length > 0) {
         const scriptPath = path.join(baseOutputDir, 'gen-pdfs.sh');
-        const scriptContent = compileImagesRecursive(baseOutputDir);
+        const scriptContent = compileImagesRecursive();
         fs.writeFileSync(scriptPath, scriptContent);
         fs.chmodSync(scriptPath, '755');
+        fs.writeFileSync(path.join(baseOutputDir, 'gen-pdfs.bat'), [
+            '@echo off',
+            'setlocal enableextensions disabledelayedexpansion',
+            'pushd "%~dp0" || exit /b 1',
+            'for /r %%F in (*.dot) do (',
+            '    echo Generating "%%~dpnF.pdf"...',
+            '    dot.exe -Tpdf -o "%%~dpnF.pdf" "%%~fF"',
+            '    if errorlevel 1 goto :failed',
+            ')',
+            'popd',
+            'exit /b 0',
+            ':failed',
+            'popd',
+            'exit /b 1',
+            ''
+        ].join('\r\n'));
         
         results.push(`GraphViz: ${allGraphNames.length} diagrams in hierarchical structure`);
-        results.push(`Run: cd ${baseOutputDir} && ./gen-pdfs.sh`);
+        results.push(process.platform === 'win32'
+            ? `Run in PowerShell: & '${path.resolve(baseOutputDir, 'gen-pdfs.bat').replace(/'/g, "''")}'`
+            : `Run: cd ${baseOutputDir} && ./gen-pdfs.sh`);
     }
     
     return results.join('\n');
@@ -166,7 +184,7 @@ function generateComponentHierarchically(
     }
 }
 
-function compileImagesRecursive(baseDir: string): string {
+function compileImagesRecursive(): string {
     let script = '#!/bin/sh\n\n';
     script += '# Generate PDFs from DOT files recursively\n\n';
     script += 'find . -name "*.dot" -type f | while read dotfile; do\n';

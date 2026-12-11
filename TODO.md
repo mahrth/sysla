@@ -2,6 +2,12 @@
 
 These ideas are deferred and can be revisited when needed.
 
+## Live architecture preview in VS Code and VSCodium
+
+- [ ] Add an editor command to open the selected component's composition or decomposition beside the source. Keep that component selected while editing another file in the same model folder.
+
+  Use the language server's linked model, including unsaved edits. Expose the existing CLI generators' DOT output in memory so the preview and exported diagrams share the same layout. After a short typing pause, render the selected diagram with local `dot -Tsvg` and display it in a webview. If an edit leaves a reference unresolved, keep the last valid diagram visible with a status message. Discard outdated render results when newer edits arrive.
+
 ## Diagram layout
 
 - [ ] Automatically arrange ports in composition diagrams to reduce edge crossings.

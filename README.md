@@ -2,11 +2,11 @@
 
 SysLa – A Textual DSL for AI-Assisted Model-Based Systems Engineering
 
-SysLa describes the structure of hardware and software systems in text files with the `.sysla` extension. Components have ports, contain instances of other components, and connect or delegate their interfaces. The language is built with Langium and TypeScript.
+SysLa describes the structure and behavior of hardware and software systems in `.sysla` files. Components have ports, contain parts, and own functions and state machines. Scenarios show how parts interact. The language is built with Langium and TypeScript.
 
-The current implementation supports editing and validating models in VSCodium/VS Code and generating text summaries and system diagrams as Graphviz DOT files and PDFs. Hardware and software use the same modeling constructs. Simulation, behavioral modeling, and generation of executable software for the modeled systems are not implemented yet.
+You can edit and validate models in VSCodium/VS Code and generate text summaries and diagrams as Graphviz DOT files and PDFs. Behavioral models document system operation. Simulation and executable code generation are outside the current implementation.
 
-Jump to: [Quick start](#quick-start) · [Installation](#installation-and-prerequisites) · [Editor](#starting-the-sysla-editor) · [Language](#writing-a-model) · [Diagrams and PDFs](#generating-diagrams-and-pdfs) · [Development](#developing-sysla) · [Troubleshooting](#known-limitations-and-troubleshooting) · [Ideas and TODOs](TODO.md)
+Jump to: [Quick start](#quick-start) · [Installation](#installation-and-prerequisites) · [Editor](#starting-the-sysla-editor) · [Language](#writing-a-model) · [Behavior and states](#modeling-behavior-and-states) · [Diagrams and PDFs](#generating-diagrams-and-pdfs) · [Development](#developing-sysla) · [Troubleshooting](#known-limitations-and-troubleshooting) · [Ideas and TODOs](TODO.md)
 
 ## Quick start
 
@@ -29,6 +29,8 @@ cd generated/Computer
 ./gen-pdfs.sh
 cd ../..
 ```
+
+On Windows, run `.\generated\Computer\gen-pdfs.bat` from the repository root in PowerShell or Command Prompt. Install Graphviz for Windows and check that `dot -V` works in that terminal.
 
 Start the editor:
 
@@ -240,6 +242,100 @@ The CLI automatically loads all `.sysla` files directly in the directory of the 
 
 Keep related definitions in one folder and independent models in separate folders. By default, the selected file determines the output folder name; all models in the same directory are processed. See [demos/DemoMulti1](demos/DemoMulti1) for a complete example.
 
+## Modeling behavior and states
+
+The [AlarmSystem tutorial](demos/AlarmSystem/README.md) follows an alarm from its neighbors' perspective down to the detector that processes camera frames. The excerpts below come from its final stage. Declare a `Function`, `Scenario`, or `StateMachine` inside its owning component. To define its behavior, start a top-level definition with the qualified name, such as `Function AlarmSystem.startWarning`. The declaration and definition can live in different files in the same model folder.
+
+### External functions and scenarios
+
+Which services does the alarm offer its neighbors? A `FunctionalContext` selects one part of the enclosing component with `for`. Each row connects a neighboring part to a function declared by the selected part's component type.
+
+```sysla
+FunctionalContext Supersystem.AlarmContext for alarm
+    user <-> monitorEnvironment
+    environment -> monitorEnvironment
+    user -> resetAlarm
+    user -> setDetectionSensitivity
+```
+
+Read each arrow from the neighbor's position on the left. The environment contributes to monitoring (`->`), and the user both interacts with monitoring and observes its result (`<->`). Use `<-` for an interaction directed only toward the neighbor.
+
+A `Scenario` shows one sequence across parts. Declare `Scenario MotionAlarmAndReset` in `Component Supersystem`. Each step of its definition names a part and a function that part provides. Steps follow the written order. A `Parallel` … `Join` block groups concurrent steps. [Supersystem model](demos/AlarmSystem/v04-integrated-behavior/Supersystem.sysla)
+
+```sysla
+Scenario Supersystem.MotionAlarmAndReset
+    environment.startMovement
+    alarm.startWarning
+    user.perceiveAlarm
+    user.reset
+    alarm.stopWarning
+```
+
+### From a signal to an event
+
+The alarm receives a signal of type `OperatingCommand [on, off]` at its physical `OperatingSwitch` port. It declares two events, `Event SwitchOnRequested` and `Event SwitchOffRequested`. Its handler translates the received value into the corresponding event.
+
+```sysla
+Function AlarmSystem.handleOperatingCommand
+    Receive OperatingCommand at OperatingSwitch as command
+    Case command
+        on  -> Emit SwitchOnRequested
+        off -> Emit SwitchOffRequested
+```
+
+`Receive` binds the received value to a local name. `Case` selects a branch by that value, and `Emit` raises an event of the component. When reception itself is the trigger, declare the signal `as Event`. For example, receiving `Signal ResetCommand as Event` at the alarm's input lets a transition use `on ResetCommand` directly.
+
+### States, guards, and actions
+
+`Component AlarmSystem` declares `StateMachine AlarmBehavior`. Its definition identifies the initial state and the events that can change it. [AlarmSystem model](demos/AlarmSystem/v04-integrated-behavior/AlarmSystem.sysla)
+
+```sysla
+StateMachine AlarmSystem.AlarmBehavior
+    Initial Off
+    State Off
+    State Normal
+    State Alarm
+        Entry startWarning
+        Exit stopWarning
+
+    Transition Off -> Normal on SwitchOnRequested [camera.isReady()] / logStart()
+    Transition Normal -> Alarm on AlarmDetected
+    Transition Alarm -> Normal on ResetCommand
+    Transition Normal -> Off on SwitchOffRequested
+    Transition Alarm -> Off on SwitchOffRequested
+```
+
+Read the first transition from left to right. In `Off`, a switch-on request can take the alarm to `Normal` if the camera is ready. The guard in brackets calls a parameterless function declared by the camera as `Function isReady() returns Boolean query`. The function after `/` runs when that transition is taken. A reset that returns the alarm to `Normal` therefore skips `logStart()`.
+
+`Entry`, `Do`, and `Exit` associate functions with entering, occupying, and leaving a state. Here, every transition into `Alarm` starts the warning, and either way out stops it. The declaration `Event AlarmDetected from detector.MotionDetected` maps the detector's event to the alarm's own trigger.
+
+### Function flows and state preconditions
+
+What happens on entry to `Alarm`? The definition of `startWarning` refines that single function into two concurrent calls on the same component. The branches meet at `Join`.
+
+```sysla
+Function AlarmSystem.startWarning
+    Parallel
+        Call sirenOn
+        Call warningLampOn
+    Join
+```
+
+A function can accept typed arguments and declare when it may start. For example, the alarm passes the observation received at its camera port to `Call evaluateObservation(observation)`. The precondition belongs to the function declaration, so it applies wherever the function is called.
+
+```sysla
+Function evaluateObservation(observation: EnvironmentalLight) requires AlarmBehavior.Normal or AlarmBehavior.Alarm
+```
+
+Here either state satisfies `requires`. For a flow with repetition and a decision, see `Detector.monitorFrames`. Inside `Loop` … `EndLoop`, it receives the next frame. `If differenceExceedsThreshold(frame)` … `EndIf` emits `MotionDetected` when the Boolean query succeeds. The detector then updates its average on either path. [Detector model](demos/AlarmSystem/v04-integrated-behavior/Detector.sysla)
+
+Generate the complete example and open the function flow and state machine side by side. In the output folder, both `AlarmSystem_Function_startWarning.pdf` and `AlarmSystem_StateMachine_AlarmBehavior.pdf` are under `Supersystem/AlarmSystem/`.
+
+```bash
+npm run gen -- demos/AlarmSystem/v04-integrated-behavior/Supersystem.sysla --source-root demos
+(cd generated/AlarmSystem/v04-integrated-behavior && ./gen-pdfs.sh)
+```
+
 ## Generating diagrams and PDFs
 
 From the repository root, in the Linux terminal or the integrated terminal:
@@ -261,6 +357,7 @@ Component folders reflect the part hierarchy, for example:
 generated/Computer/
 ├── Computer.txt
 ├── gen-pdfs.sh
+├── gen-pdfs.bat
 └── Supersystem/
     ├── Supersystem_Decomposition.dot
     ├── Supersystem_Composition.dot
@@ -272,13 +369,17 @@ generated/Computer/
 
 | Output                         | Contents                                                                       |
 | ------------------------------ | ------------------------------------------------------------------------------ |
-| `<filename>.txt`               | Summary of all signals, components, ports, parts, connections, and delegations |
+| `<filename>.txt`               | Text summary of the model's structure and behavior                            |
 | `*_Decomposition.dot`          | Decomposition of a component into its own ports and parts                      |
 | `*_Composition.dot`            | Component and part ports with their connections and delegations                |
 | `*_Composition_<instance>.dot` | An instance's connections to its neighbors and delegations to external ports   |
-| `gen-pdfs.sh`                  | Script that recursively converts all DOT files in the output folder to PDFs    |
+| `*_FunctionalContext_<name>.dot` | External functions of one part and its interactions with neighboring parts  |
+| `*_Scenario_<name>.dot`        | Ordered or parallel function calls across participating parts                 |
+| `*_StateMachine_<name>.dot`    | States, state actions, transitions, triggers, guards, and effects             |
+| `*_Function_<name>.dot`        | Flow of a function with a definition, including its declared state precondition |
+| `gen-pdfs.sh`, `gen-pdfs.bat`   | PDF rendering scripts for Unix shells and Windows, respectively                |
 
-All diagrams use compact component boxes with integrated ports. Instance headers use `instance : ComponentType`, optionally split across two lines. Input and output ports share a row when both are present; a single port on a row spans the entire box, as do bidirectional and untyped ports. Port text is centered and includes directions, signal types, and subports. The decomposition view shows the component's own ports and its direct part instances, linked by structural edges.
+Structural diagrams use compact component boxes with integrated ports. Instance headers use `instance : ComponentType`, optionally split across two lines. Input and output ports share a row when both are present; a single port on a row spans the entire box, as do bidirectional and untyped ports. Port text is centered and includes directions, signal types, and subports. The decomposition view shows the component's own ports and its direct part instances, linked by structural edges.
 
 Both composition views draw each modeled `Connection` as a separate edge between the corresponding port cells. Connections use a uniform gray color. Neither connections nor delegations carry signal labels; the signal types remain visible in the ports. Arrows run from output to input ports; bidirectional connections and delegations have arrowheads at both ends, while untyped relationships have no arrows. External inputs appear on the left and external outputs on the right. These external boxes represent the enclosing component's interface and use paler backgrounds for both headers and ports. Delegations appear as dashed edges with arrows following the signal flow. Unconnected ports remain visible in the general composition view but have no connection edges. Component membership is shown by the boxes rather than additional edges, so the composition layout follows the actual connections.
 
@@ -291,7 +392,7 @@ cd generated/Computer
 ./gen-pdfs.sh
 ```
 
-Run the script from the generated model folder. PDFs are written next to the DOT files. After changing a model, run the CLI again and then regenerate the PDFs. The script alone does not read `.sysla` files.
+Run the shell script from the generated model folder. On Windows, run `gen-pdfs.bat` from Explorer or invoke it by path. The batch file searches its own folder and all subfolders. Both scripts write each PDF next to its DOT file. After changing a model, run the CLI again and then regenerate the PDFs.
 
 To specify a different output directory, run this from the repository root:
 
@@ -318,7 +419,7 @@ npm run gen -- demos/AlarmSystem/v02-decomposition/Supersystem.sysla --source-ro
 | `demos/AlarmSystem/v02-decomposition/`      | `generated/AlarmSystem/v02-decomposition/`      |
 
 Each output folder contains its own `Supersystem.txt`, component diagrams and
-`gen-pdfs.sh`. Choosing another entry file in the same model folder keeps the same output folder and names the text summary after that file.
+both PDF rendering scripts. Choosing another entry file in the same model folder keeps the same output folder and names the text summary after that file.
 
 Combine `--source-root demos` with `-d diagrams` to write the second variant to
 `diagrams/AlarmSystem/v02-decomposition/`. The selected model folder must be inside the source root or equal to it. In the latter case the CLI writes directly into the output directory.
